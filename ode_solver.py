@@ -1,8 +1,8 @@
 from abc import ABC, abstractmethod
 import numpy as np
-from typing import Callable, Self
+from typing import Callable
 
-from lib.ode_types import real_t, np_1D_real_arr, np_2D_real_arr
+from lib.ode_types import real_t, scalar_t, np_1D_real_arr, np_2D_real_arr
 from lib.ode_solver_params import ODESolverParams
 from lib.ode_solver_function import ODELinearFunction
 
@@ -171,14 +171,14 @@ class BackwardEuler(ODESolver):
 class ThetaMethod(ODESolver):
     theta: real_t
 
-    def __new__(cls, theta: int | float | real_t):
+    def __new__(cls, theta: scalar_t):
         if theta == 0:
             return ForwardEuler()  # Simpler evaluation
         elif theta == 1:
             return BackwardEuler()
         return super().__new__(cls)
 
-    def __init__(self, theta: int | float | real_t):
+    def __init__(self, theta: scalar_t):
         if theta < 0 or theta > 1:
             raise ValueError("theta must be in [0, 1]")
 

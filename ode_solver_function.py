@@ -5,6 +5,7 @@ import numpy as np
 
 from lib.ode_types import (
     real_t,
+    scalar_t,
     np_1D_real_arr,
     np_2D_real_arr,
     f_type,
@@ -256,15 +257,10 @@ class ODELinearFunction(ODEFunction):
 
     def __init__(
         self,
-        A: np_2D_real_arr | real_t | int | float,
+        A: np_2D_real_arr | scalar_t,
         f_t: ODETimeFunction | Callable | None = None,
     ):
-        if (
-            np.isscalar(A)
-            or isinstance(A, float)
-            or isinstance(A, int)
-            or isinstance(A, real_t)
-        ):
+        if isinstance(A, scalar_t):
             A = np.array([[A]], dtype=real_t)
 
         if not (A.ndim == 2):

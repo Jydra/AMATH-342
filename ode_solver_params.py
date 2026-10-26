@@ -3,7 +3,7 @@ from typing import Callable
 import numpy as np
 
 from lib.constants import TOL
-from lib.ode_types import real_t, np_1D_real_arr
+from lib.ode_types import real_t, scalar_t, np_1D_real_arr
 from lib.ode_solver_function import ODEFunction
 
 
@@ -31,21 +31,16 @@ class ODESolverParams:
     def from_raw(
         cls,
         f: Callable | ODEFunction,
-        h: real_t | float | int,
-        t_0: real_t | float | int,
-        t_star: real_t | float | int,
-        y_0: np_1D_real_arr | list[float] | list[int] | real_t | float | int,
+        h: scalar_t,
+        t_0: scalar_t,
+        t_star: scalar_t,
+        y_0: np_1D_real_arr | list[scalar_t] | scalar_t,
     ):
         """
         Creates an ODESolverParams obj from raw datatypes.
         """
         # Coerces y_0 to vector if it is passed as a scalar
-        if (
-            np.isscalar(y_0)
-            or isinstance(y_0, real_t)  # so my linter behaves
-            or isinstance(y_0, float)
-            or isinstance(y_0, int)
-        ):
+        if isinstance(y_0, scalar_t):
             y_0 = np.array([y_0], dtype=real_t)
 
         dim = len(y_0)

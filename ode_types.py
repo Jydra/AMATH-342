@@ -4,6 +4,9 @@ import numpy as np
 # Chosen float type
 real_t = np.float64
 
+# Scalar type
+scalar_t = int | float | real_t
+
 # 1D np array of real_t
 np_1D_real_arr = np.ndarray[tuple[int], np.dtype[real_t]]
 

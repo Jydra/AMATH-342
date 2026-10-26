@@ -160,9 +160,10 @@ class MultistepMethod(ODESolver):
         rel_y = y[i - self.s : i, :]
         rel_t = t[i - self.s : i]
 
-        return -np.sum(
-            self.a[:-1] @ rel_y, axis=0, keepdims=False, dtype=real_t
-        ) + self.params.h * self.b[:-1] @ self.params.f(rel_t, rel_y)
+        asum = -self.a[:-1] @ rel_y
+        bsum = self.params.h * self.b[:-1] @ self.params.f(rel_t, rel_y)
+
+        return asum + bsum
 
     def _step_implicit_linear(
         self, t: np_1D_real_arr, y: np_2D_real_arr, i: int, f: ODELinearFunction
