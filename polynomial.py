@@ -426,8 +426,8 @@ class LagrangeInterpolatingPolynomial:
 
 class LegendrePolynomial:
     # function to transform polynomial range from [-1, 1] to anything else
-    @classmethod
-    def from_rodrigues(cls, n: int_arg_t) -> Polynomial:
+    @staticmethod
+    def from_rodrigues(n: int_arg_t) -> Polynomial:
         """Coefifcients explode"""
         if n < 0:
             raise ValueError("Invalid index")
@@ -444,9 +444,9 @@ class LegendrePolynomial:
         f = lambda c, x: LegendrePolynomial.bonnet_eval(n, x)
         return Polynomial(coeffs, eval_method=f)
 
-    @classmethod
+    @staticmethod
     def bonnet_eval(
-        cls, n: int_arg_t, x: scalar_t | np_1D_real_arr
+        n: int_arg_t, x: scalar_t | np_1D_real_arr
     ) -> scalar_t | np_1D_real_arr:
         """
         Evaluates a Legendre polynomial using Bonnet's recursion formula.

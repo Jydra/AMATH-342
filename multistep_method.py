@@ -28,23 +28,23 @@ class MultistepMethod(ODESolver):
         self.a = a
         self.b = b
 
-    @classmethod
-    def _cdn_a(cls, n: int):
+    @staticmethod
+    def _cdn_a(n: int):
         """Generates the conditions of a_m of Thm 2.1 as a matrix"""
         return np.array(
             [[i**j for i in range(1, n)] for j in range(1, n + 1)], dtype=real_t
         )
 
-    @classmethod
-    def _cdn_b(cls, n: int):
+    @staticmethod
+    def _cdn_b(n: int):
         """Generates the conditions of b_m in Thm 2.1 as a matrix"""
         return np.array(
             [[j * i ** (j - 1) for i in range(n)] for j in range(1, n + 1)],
             dtype=real_t,
         )
 
-    @classmethod
-    def _b_from_a(cls, a: np.ndarray, order: int, is_explicit: bool = False):
+    @staticmethod
+    def _b_from_a(a: np.ndarray, order: int, is_explicit: bool = False):
         """
         Given the coefficients a_m, solves for b_m
         """
@@ -72,8 +72,8 @@ class MultistepMethod(ODESolver):
 
         return b
 
-    @classmethod
-    def _a_from_b(cls, b: np.ndarray, order: int):
+    @staticmethod
+    def _a_from_b(b: np.ndarray, order: int):
         """
         Given the coefficients b_m, solves for a_m
         """
@@ -268,8 +268,8 @@ class ImplicitMilne(MultistepMethod):
 
 
 class BDF(MultistepMethod):
-    @classmethod
-    def _beta(cls, steps: int):
+    @staticmethod
+    def _beta(steps: int):
         return 1.0 / np.sum(1.0 / np.arange(1, steps + 1))
 
     def __new__(cls, steps: int):
