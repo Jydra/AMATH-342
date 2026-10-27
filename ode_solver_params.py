@@ -3,7 +3,7 @@ from typing import Callable
 import numpy as np
 
 from lib.constants import TOL
-from lib.ode_types import real_t, scalar_t, np_1D_real_arr
+from lib.ode_types import real_t, scalar_t, np_1D_real_arr, SCALAR_TYPES
 from lib.ode_solver_function import ODEFunction
 
 
@@ -40,8 +40,11 @@ class ODESolverParams:
         Creates an ODESolverParams obj from raw datatypes.
         """
         # Coerces y_0 to vector if it is passed as a scalar
-        if isinstance(y_0, scalar_t):
+        if isinstance(y_0, SCALAR_TYPES):
             y_0 = np.array([y_0], dtype=real_t)
+
+        if isinstance(y_0, list):
+            y_0 = np.array(y_0, dtype=real_t)
 
         dim = len(y_0)
         if dim == 0:

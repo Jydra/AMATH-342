@@ -10,6 +10,7 @@ from lib.ode_types import (
     np_2D_real_arr,
     f_type,
     ft_type,
+    SCALAR_TYPES,
 )
 
 
@@ -260,7 +261,7 @@ class ODELinearFunction(ODEFunction):
         A: np_2D_real_arr | scalar_t,
         f_t: ODETimeFunction | Callable | None = None,
     ):
-        if isinstance(A, scalar_t):
+        if isinstance(A, SCALAR_TYPES):
             A = np.array([[A]], dtype=real_t)
 
         if not (A.ndim == 2):
