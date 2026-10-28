@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from typing import Callable
 import numpy as np
+from collections.abc import Sequence
 
 from lib.constants import TOL
 from lib.ode_types import real_t, scalar_t, np_1D_real_arr, SCALAR_TYPES
@@ -34,7 +35,7 @@ class ODESolverParams:
         h: scalar_t,
         t_0: scalar_t,
         t_star: scalar_t,
-        y_0: np_1D_real_arr | list[scalar_t] | scalar_t,
+        y_0: np_1D_real_arr | Sequence[scalar_t] | scalar_t,
     ):
         """
         Creates an ODESolverParams obj from raw datatypes.
@@ -43,7 +44,7 @@ class ODESolverParams:
         if isinstance(y_0, SCALAR_TYPES):
             y_0 = np.array([y_0], dtype=real_t)
 
-        if isinstance(y_0, list):
+        if isinstance(y_0, Sequence):
             y_0 = np.array(y_0, dtype=real_t)
 
         dim = len(y_0)

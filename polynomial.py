@@ -1,6 +1,10 @@
+# Look, I'm aware that numpy has its own implementation for polynomials
+# But I wanted to give it a shot
+
 import numpy as np
 from typing import Callable
 from dataclasses import dataclass
+from collections.abc import Sequence
 
 from lib.constants import TOL
 from lib.ode_types import real_t, int_arg_t, scalar_t, np_1D_real_arr, SCALAR_TYPES
@@ -16,6 +20,7 @@ def eval_horner(
     x : scalar or vector
     returns scalar or vector depending on x
     """
+    print("Horner eval")
     scalar = True
     num_pts = 1
     val = None
@@ -42,12 +47,14 @@ class Polynomial:
     """
 
     coeffs: np.ndarray  # least power to greatest
-    eval_method: Callable = eval_horner
+    eval_method: Callable
 
     def __init__(
-        self, coeffs: list[scalar_t] | np.ndarray, eval_method: Callable | None = None
+        self,
+        coeffs: Sequence[scalar_t] | np.ndarray,
+        eval_method: Callable | None = None,
     ):
-        if isinstance(coeffs, list):
+        if isinstance(coeffs, Sequence):
             coeffs = np.array(coeffs, dtype=real_t)
         else:
             coeffs = coeffs.copy()
@@ -63,7 +70,7 @@ class Polynomial:
 
         # eval_method
         if eval_method is None:
-            eval_method = eval_horner
+            eval_method = lambda t: eval_horner(self.coeffs, t)
         else:
             eval_method = eval_method
 
@@ -137,20 +144,6 @@ class Polynomial:
     def __radd__(self, other) -> "Polynomial":
         return self.__add__(other)
 
-    # def __iadd__(self, other) -> "Polynomial":
-    #     if isinstance(other, SCALAR_TYPES):
-    #         self.coeffs[0] += other
-    #         return self
-
-    #     if isinstance(other, Polynomial):
-    #         size = max(self.order, other.order) + 1
-    #         array = np.zeros(size, dtype=real_t)
-    #         array[: self.order + 1] += self.coeffs[:]
-    #         array[: other.order + 1] += other.coeffs[:]
-    #         self.coeffs = array
-    #         return self
-    #     return NotImplemented
-
     def __mul__(self, other) -> "Polynomial":
         if isinstance(other, SCALAR_TYPES):
             array = self.coeffs * other  # creates copy
@@ -167,21 +160,6 @@ class Polynomial:
 
     def __rmul__(self, other) -> "Polynomial":
         return self.__mul__(other)
-
-    # def __imul__(self, other):
-    #     if isinstance(other, SCALAR_TYPES):
-    #         self.coeffs *= other
-    #         return self
-
-    #     if isinstance(other, Polynomial):
-    #         order = self.order + other.order
-    #         array = np.zeros(order + 1, dtype=real_t)
-    #         for i, c_i in enumerate(self.coeffs):
-    #             for j, c_j in enumerate(other.coeffs):
-    #                 array[i + j] += c_i * c_j
-    #         self.coeffs = array
-    #         return self
-    #     return NotImplemented
 
     def __truediv__(self, other) -> "Polynomial":
         if isinstance(other, SCALAR_TYPES):
@@ -203,7 +181,7 @@ class Polynomial:
         if exponent < 0:
             raise ValueError("Polynomial should not be raised to a negative exponent")
 
-        poly = Polynomial([1])
+        poly = Polynomial([1], self.eval_method)
         curr_pow = Polynomial.from_poly(self)  # deep copy
 
         if exponent == 0:
@@ -221,7 +199,7 @@ class Polynomial:
         return poly
 
     def __call__(self, x: scalar_t | np_1D_real_arr) -> scalar_t | np_1D_real_arr:
-        return self.eval_method(self.coeffs, x)
+        return self.eval_method(x)
 
     def __repr__(self) -> str:
         return "Polynomial(" + str(self.coeffs) + ")"
@@ -235,6 +213,7 @@ class Polynomial:
         x : scalar or vector
         returns scalar or vector depending on x
         """
+        print("Eval standard")
         scalar = False
         if isinstance(x, SCALAR_TYPES):
             x = np.array([x], dtype=real_t)
@@ -247,10 +226,15 @@ class Polynomial:
         return result
 
     def compose(self, p: "Polynomial") -> "Polynomial":
+        # Get rid of intermediate Polynomial creation
+        # Handle binomial explosion
         if isinstance(p, Polynomial):
-            p_new = Polynomial([0])
-            for i, c in enumerate(self.coeffs):
-                p_new += c * p**i
+            f = lambda t: self(p(t))
+            p_new = Polynomial([0], f)
+            curr_pow = Polynomial([1], f)
+            for c in self.coeffs:
+                p_new += c * curr_pow
+                curr_pow = curr_pow * p
             return p_new
 
     def deriv(self, n: int_arg_t = 1) -> "Polynomial":
@@ -274,15 +258,16 @@ class Polynomial:
             order -= 1
         return Polynomial(coeffs, self.eval_method)
 
-    def antideriv(self) -> "Polynomial":
+    def integ(self, c: int_arg_t = 0) -> "Polynomial":
         """
-        Returns the antiderivative of the Polynomial
+        Returns the integral of the Polynomial
         """
         array = np.zeros(self.order + 2)
+        array[0] = c
         array[1:] = self.coeffs[0 : self.order + 2] / np.arange(1, self.order + 2)
         return Polynomial(array, self.eval_method)
 
-    def int_indefinite(
+    def integ_indef(
         self, a: scalar_t | np_1D_real_arr, b: scalar_t | np_1D_real_arr
     ) -> scalar_t | np_1D_real_arr:
         """
@@ -310,7 +295,7 @@ class Polynomial:
                 "Lengths of a and b are mismatched and cannot be broadcasted"
             )
 
-        p = self.antideriv()
+        p = self.integ()
         res = p(b) - p(a)
         return res
 
@@ -337,9 +322,9 @@ class Polynomial:
 
 
 class LagrangeInterpolatingPolynomial:
-    t: np.ndarray
-    y: np.ndarray
-    w: np.ndarray
+    t: np.ndarray  # domain points to fit
+    y: np.ndarray  # codomain points to fit
+    w: np.ndarray  # weight factor
 
     def __init__(self, t: np.ndarray, y: np.ndarray):
         """
@@ -425,23 +410,54 @@ class LagrangeInterpolatingPolynomial:
 
 
 class LegendrePolynomial:
-    # function to transform polynomial range from [-1, 1] to anything else
+
+    def __new__(cls, n: int_arg_t, a: scalar_t = -1, b: scalar_t = 1):
+        """
+        Can handle evaluations up to n = 813
+
+        Shifting the polynomials potentially leads to earlier overflow
+        in the coefficients but evaluation remains intact
+        """
+        p = LegendrePolynomial.from_rodrigues(n)
+        t = Polynomial([-(b + a) / (b - a), 2 / (b - a)])  # [-1, 1] -> [a, b]
+        q = p.compose(t)
+        f = lambda x: p(t(x))
+
+        return Polynomial(q.coeffs, f)
+
+    @staticmethod
+    def map_to_range(t: scalar_t, a: scalar_t, b: scalar_t):
+        """
+        Maps t from [a,b] to [-1, 1]
+        """
+        if a >= b or abs(a - b) < TOL:
+            raise ValueError("a must be less than b")
+
+        f = lambda t: 2 * (t - a) / (b - a) - 1
+
     @staticmethod
     def from_rodrigues(n: int_arg_t) -> Polynomial:
-        """Coefifcients explode"""
+        """
+        Generates Legendre polynomial from Rodrigues' formula
+        """
         if n < 0:
             raise ValueError("Invalid index")
+
+        if n == 0:
+            return Polynomial([1])
 
         comb_coeffs = [
             (-1) ** (n - i // 2) * math.comb(n, i // 2) if i % 2 == 0 else 0
             for i in range(2 * n + 1)
         ]
+
         norm_fact = 2 << (n - 1)
+
         coeffs = [
             c * math.comb(i + n, n) / norm_fact for i, c in enumerate(comb_coeffs[n:])
         ]
 
-        f = lambda c, x: LegendrePolynomial.bonnet_eval(n, x)
+        f = lambda x: LegendrePolynomial.bonnet_eval(n, x)
         return Polynomial(coeffs, eval_method=f)
 
     @staticmethod
@@ -452,6 +468,7 @@ class LegendrePolynomial:
         Evaluates a Legendre polynomial using Bonnet's recursion formula.
         Can evaluate until n = 813
         """
+        print("Bonnet eval")
         p2 = 1
         p1 = x
 
