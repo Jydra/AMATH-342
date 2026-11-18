@@ -11,6 +11,16 @@ from lib.ode_types import real_t, int_arg_t, scalar_t, np_1D_real_arr, SCALAR_TY
 
 import math
 
+# TODO:
+#   - Create PolynomialEvalFunction class
+#       > Force lambdas to take coeffs?
+#       > What about Legendre polynomials with coeffs baked in?
+#       > How do we add these with other polynomials without massive lambda chains
+#       > Or is rewriting add and multiply by adding and multiplying lambdas better?
+#       > Decouple Polynomial from evaluation method entirely?
+#   - Solve for Legendre zeros with bisection method (1 zero per interval, all zeros are simple)
+#   - Move ODE related functions into an ODE submodule
+
 
 def eval_horner(
     coeffs: np_1D_real_arr, x: scalar_t | np_1D_real_arr
@@ -20,7 +30,6 @@ def eval_horner(
     x : scalar or vector
     returns scalar or vector depending on x
     """
-    print("Horner eval")
     scalar = True
     num_pts = 1
     val = None
@@ -70,7 +79,7 @@ class Polynomial:
 
         # eval_method
         if eval_method is None:
-            eval_method = lambda t: eval_horner(self.coeffs, t)
+            eval_method = eval_horner
         else:
             eval_method = eval_method
 
@@ -199,7 +208,7 @@ class Polynomial:
         return poly
 
     def __call__(self, x: scalar_t | np_1D_real_arr) -> scalar_t | np_1D_real_arr:
-        return self.eval_method(x)
+        return self.eval_method(self.coeffs, x)
 
     def __repr__(self) -> str:
         return "Polynomial(" + str(self.coeffs) + ")"
@@ -213,7 +222,6 @@ class Polynomial:
         x : scalar or vector
         returns scalar or vector depending on x
         """
-        print("Eval standard")
         scalar = False
         if isinstance(x, SCALAR_TYPES):
             x = np.array([x], dtype=real_t)
@@ -229,7 +237,7 @@ class Polynomial:
         # Get rid of intermediate Polynomial creation
         # Handle binomial explosion
         if isinstance(p, Polynomial):
-            f = lambda t: self(p(t))
+            f = lambda c, t: self(p(t))
             p_new = Polynomial([0], f)
             curr_pow = Polynomial([1], f)
             for c in self.coeffs:
@@ -321,6 +329,11 @@ class Polynomial:
         return Polynomial(coeffs, self.eval_method)
 
 
+# TODO:
+#   - Refactor to return a Polynomial
+#       > define __new__() to generate t, y, w
+#       > __call__() as lambda after setup
+#
 class LagrangeInterpolatingPolynomial:
     t: np.ndarray  # domain points to fit
     y: np.ndarray  # codomain points to fit
@@ -347,7 +360,6 @@ class LagrangeInterpolatingPolynomial:
         self.w = denoms
 
     def to_polynomial(self) -> Polynomial:
-        size = len(self.t)
         p = Polynomial([0])
         for i, _ in enumerate(self.t):
             c = self.w[i] * self.y[i]
@@ -385,12 +397,15 @@ class LagrangeInterpolatingPolynomial:
         if isinstance(x, SCALAR_TYPES):
             x = np.array([x], dtype=real_t)
             scalar = True
+
+        # Calc distance from each x to nearest t-point
         diffs = x[np.newaxis, :].T - self.t
-        i_s = np.argmin(np.abs(diffs), axis=1)
+        i_s = np.argmin(np.abs(diffs), axis=1)  # Indices of closest t-point for each x
         d_s = np.abs(diffs[np.arange(diffs.shape[0]), i_s])
 
+        # If x is within TOL of t, return y(t), otherwise compute barycentric form
         result = np.where(
-            d_s < 1e-15,
+            d_s < TOL,
             self.y[i_s],
             np.sum(
                 np.true_divide(self.w * self.y, diffs, where=(diffs != 0), out=None),
@@ -418,22 +433,15 @@ class LegendrePolynomial:
         Shifting the polynomials potentially leads to earlier overflow
         in the coefficients but evaluation remains intact
         """
-        p = LegendrePolynomial.from_rodrigues(n)
-        t = Polynomial([-(b + a) / (b - a), 2 / (b - a)])  # [-1, 1] -> [a, b]
-        q = p.compose(t)
-        f = lambda x: p(t(x))
-
-        return Polynomial(q.coeffs, f)
-
-    @staticmethod
-    def map_to_range(t: scalar_t, a: scalar_t, b: scalar_t):
-        """
-        Maps t from [a,b] to [-1, 1]
-        """
         if a >= b or abs(a - b) < TOL:
             raise ValueError("a must be less than b")
 
-        f = lambda t: 2 * (t - a) / (b - a) - 1
+        p = LegendrePolynomial.from_rodrigues(n)
+        t = Polynomial([-(b + a) / (b - a), 2 / (b - a)])  # [-1, 1] -> [a, b]
+        q = p.compose(t)
+        f = lambda c, x: p(t(x))
+
+        return Polynomial(q.coeffs, f)
 
     @staticmethod
     def from_rodrigues(n: int_arg_t) -> Polynomial:
@@ -457,7 +465,7 @@ class LegendrePolynomial:
             c * math.comb(i + n, n) / norm_fact for i, c in enumerate(comb_coeffs[n:])
         ]
 
-        f = lambda x: LegendrePolynomial.bonnet_eval(n, x)
+        f = lambda c, x: LegendrePolynomial.bonnet_eval(n, x)
         return Polynomial(coeffs, eval_method=f)
 
     @staticmethod
@@ -468,7 +476,6 @@ class LegendrePolynomial:
         Evaluates a Legendre polynomial using Bonnet's recursion formula.
         Can evaluate until n = 813
         """
-        print("Bonnet eval")
         p2 = 1
         p1 = x
 
@@ -487,6 +494,11 @@ class LegendrePolynomial:
     #   - Even polynomials -> solve for +ve root of x^2
 
     # Root finding
-    #   1. Start at t = 0
-    #   2. Use successive newton iterations on deriv to find extrema
-    #   3.
+    #   - Bisection method requires an interval
+    #       > Sign change must happen in interval
+    #       > Interval should ideally contain a single zero
+    #       > Intervals of Legendre polynomials are symmetric
+    #       > Precondition odd Legendre polynomials to remove factor of x so
+    #           0 can be included in the first root's interval
+    #   - Intervals can be found by finding zeros of derivative
+    #   - Recurse until line case, where the only zero is x = 0

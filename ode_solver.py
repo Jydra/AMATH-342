@@ -1,30 +1,42 @@
-from abc import ABC, abstractmethod
+from abc import ABC
 import numpy as np
 from typing import Callable
+import logging
 
 from lib.ode_types import real_t, scalar_t, np_1D_real_arr, np_2D_real_arr
 from lib.ode_solver_params import ODESolverParams
 from lib.ode_solver_function import ODELinearFunction
+from lib.ode_solver_check import SolverCheck
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+
+logger = logging.getLogger(__name__)
 
 
 class ODESolver(ABC):
     """
     Solves equations of the form y' = f(t, y(t)) by advancing forward from t_0 to
     t_0 + t_star in increments of h.
-    """
 
-    is_explicit: bool
-    order: int
-    params: ODESolverParams
+    Fields:
+        is_explicit: bool
+        order: int
+        params: ODESolverParams
+    """
 
     def __init__(self, is_explicit: bool, order: int):
         self.is_explicit = is_explicit
         self.order = order
+        self.checks: list[SolverCheck] = []
 
         if self.is_explicit:
             self._step = self._step_explicit
         else:
             self._step = self._step_implicit
+        logger.info("Initialized.")
 
     def set_params(self, params: ODESolverParams):
         self.params = params
@@ -35,6 +47,15 @@ class ODESolver(ABC):
                 self._step = lambda t, y, i: self._step_implicit_linear(t, y, i, f)
             else:
                 self._step = self._step_implicit
+        logger.info("Parameters set.")
+
+    def add_check(self, check: SolverCheck):
+        self.checks.append(check)
+        logger.info("Check added.")
+
+    def clear_checks(self):
+        self.checks = []
+        logger.info("Checks cleared.")
 
     def solve_from_partial(
         self, y_i: np_2D_real_arr
@@ -55,6 +76,7 @@ class ODESolver(ABC):
         Returns:
             tuple[ndarray[N], ndarray[N, d]]: (time vector t, full solution y)
         """
+        logger.info("Solving...")
         if ODESolverParams is None:
             raise ValueError("Solver parameters have not been defined")
 
@@ -69,7 +91,10 @@ class ODESolver(ABC):
         for i in range(len_yi, N):
             y[i, :] = self._step(t, y, i)
             t[i] = self.params.t_0 + self.params.h * i
+            for check in self.checks:
+                check.handle(i, y[i, :])
 
+        logger.info("Solved.")
         return t, y
 
     def solve(self) -> tuple[np_1D_real_arr, np_2D_real_arr]:
@@ -121,6 +146,10 @@ class ODESolver(ABC):
     ) -> np_1D_real_arr:
         """Linear version of _step_implicit()"""
         raise NotImplementedError("Implicit linear step not implemented")
+
+    # def is_stable()
+
+    # Calculate I + h\lambda A for linear problems?
 
 
 class ForwardEuler(ODESolver):
