@@ -6,7 +6,12 @@ import logging
 from lib.ode_types import real_t, scalar_t, np_1D_real_arr, np_2D_real_arr
 from lib.ode_solver_params import ODESolverParams
 from lib.ode_solver_function import ODELinearFunction
-from lib.ode_solver_check import SolverCheck
+from lib.root_finder import RootFinder
+from lib.ode_solver_check import (
+    SolverCheck,
+    CheckerResult,
+    InvariantCode,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -36,18 +41,24 @@ class ODESolver(ABC):
             self._step = self._step_explicit
         else:
             self._step = self._step_implicit
+            # self._step = self._step_implicit
         logger.info("Initialized.")
 
     def set_params(self, params: ODESolverParams):
         self.params = params
 
+        # Modifies implicit function dispatch if linear
         if not self.is_explicit:
             f = params.f
             if isinstance(f, ODELinearFunction):
                 self._step = lambda t, y, i: self._step_implicit_linear(t, y, i, f)
-            else:
-                self._step = self._step_implicit
+
         logger.info("Parameters set.")
+
+    def set_root_finder(self, root_finder: RootFinder):
+        self.root_finder = root_finder
+        self.root_finder.set_g(self._g)
+        logger.info("Root finder set")
 
     def add_check(self, check: SolverCheck):
         self.checks.append(check)
@@ -92,10 +103,19 @@ class ODESolver(ABC):
             y[i, :] = self._step(t, y, i)
             t[i] = self.params.t_0 + self.params.h * i
             for check in self.checks:
-                check.handle(i, y[i, :])
+                result = check.handle(i, y[i, :])
+                self.handle_checker_result(result)  # breaks execution if necessary
 
         logger.info("Solved.")
         return t, y
+
+    def handle_checker_result(self, checker_result: CheckerResult) -> None:
+        """
+        Invariant failed -> break execution
+        """
+        if checker_result.code == InvariantCode.FAIL:
+            logger.info(checker_result.msg)
+            raise ValueError(checker_result.msg)
 
     def solve(self) -> tuple[np_1D_real_arr, np_2D_real_arr]:
         """
@@ -129,23 +149,38 @@ class ODESolver(ABC):
         ndarray[d]: Newly solved data point y[i]
     """
 
+    def _beta(self, t: np_1D_real_arr, y: np_2D_real_arr, i: int) -> np_1D_real_arr: ...
+
+    def _g(self, t: np_1D_real_arr, y: np_2D_real_arr, i: int) -> Callable: ...
+
     def _step_explicit(
         self, t: np_1D_real_arr, y: np_2D_real_arr, i: int
     ) -> np_1D_real_arr:
         """Explicit version of _step()"""
-        raise NotImplementedError("Explicit step not implemented")
+        # raise NotImplementedError("Explicit step not implemented")
+        return self._beta(t, y, i)
 
     def _step_implicit(
         self, t: np_1D_real_arr, y: np_2D_real_arr, i: int
     ) -> np_1D_real_arr:
         """Implicit version of _step()"""
-        raise NotImplementedError("Implicit step not implemented")
+        if self.root_finder is None:
+            raise ValueError(
+                "Root finder must be set before solving nonlinear implicit method"
+            )
+        self.root_finder.set_beta(self._beta(t, y, i))
+        self.root_finder.set_gi(i)
+        result = self.root_finder.solve(t[i], y[i, :], self._beta(t, y, i))
+        return result.value
+        # raise NotImplementedError("Implicit step not implemented")
 
     def _step_implicit_linear(
         self, t: np_1D_real_arr, y: np_2D_real_arr, i: int, f: ODELinearFunction
     ) -> np_1D_real_arr:
         """Linear version of _step_implicit()"""
         raise NotImplementedError("Implicit linear step not implemented")
+
+    # def _g(self, w: np_1D_real_arr): ...
 
     # def is_stable()
 
@@ -179,6 +214,12 @@ class BackwardEuler(ODESolver):
     def __init__(self):
         super().__init__(False, 1)
         return
+
+    def _beta(self, t: np_1D_real_arr, y: np_2D_real_arr, i: int) -> np_1D_real_arr:
+        return y[i, :]
+
+    def _g(self, t: np_1D_real_arr, y: np_2D_real_arr, i: int) -> Callable:
+        return self.params.f
 
     def _step_implicit_linear(
         self, t: np_1D_real_arr, y: np_2D_real_arr, i: int, f: ODELinearFunction

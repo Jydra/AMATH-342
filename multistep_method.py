@@ -269,11 +269,11 @@ class ImplicitMilne(MultistepMethod):
 
 class BDF(MultistepMethod):
     @staticmethod
-    def _beta(steps: int):
+    def get_beta(steps: int):
         return 1.0 / np.sum(1.0 / np.arange(1, steps + 1))
 
     def __new__(cls, steps: int):
-        beta = BDF._beta(steps)
+        beta = BDF.get_beta(steps)
         b = np.array([0] * steps + [beta])
 
         return MultistepMethod.from_b(b)
