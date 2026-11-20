@@ -1,3 +1,5 @@
+from typing import Any, Callable
+
 import numpy as np
 
 from lib.constants import TOL
@@ -6,6 +8,8 @@ from lib.ode_types import real_t, np_1D_real_arr, np_2D_real_arr
 from lib.ode_solver_function import ODELinearFunction
 from lib.ode_solver import ODESolver, ForwardEuler, BackwardEuler
 from lib.ode_solver_params import ODESolverParams
+from lib.ode_solver import SolverResult
+from lib.root_finder import RootFinder, NewtonRaphson
 
 
 class MultistepMethod(ODESolver):
@@ -150,6 +154,15 @@ class MultistepMethod(ODESolver):
 
         return super().set_params(params)
 
+    def _beta(self, t: np_1D_real_arr, y: np_2D_real_arr, i: int) -> np_1D_real_arr:
+        return self._step_explicit(t, y, i + 1)
+
+    def _g(self, t: np_1D_real_arr, i: int) -> Callable:
+        def g(y: np_1D_real_arr):
+            return self.b[-1] * self.params.f.eval(t[i] + self.params.h, y)
+
+        return g
+
     def _step_explicit(
         self, t: np_1D_real_arr, y: np_2D_real_arr, i: int
     ) -> np_1D_real_arr:
@@ -206,12 +219,11 @@ class MultistepMethod(ODESolver):
             self.params.f, self.params.h, self.params.t_0, t_star, self.params.y_0
         )
         solver.set_params(params)
-        _t, y = solver.solve()
+        result = solver.solve().solution
+        _t, y = result.t, result.y
         return y
 
-    def solve(
-        self, bootstrapper: ODESolver | None = None
-    ) -> tuple[np_1D_real_arr, np_2D_real_arr]:
+    def solve(self, bootstrapper: ODESolver | None = None) -> SolverResult:
         """
         Refer to ODESolver.solve()
         """
@@ -222,6 +234,7 @@ class MultistepMethod(ODESolver):
                 bootstrapper = ForwardEuler()
             else:
                 bootstrapper = BackwardEuler()
+                bootstrapper.set_root_finder(NewtonRaphson())
 
         y_i = self._bootstrap(bootstrapper)
         return super().solve_from_partial(y_i)

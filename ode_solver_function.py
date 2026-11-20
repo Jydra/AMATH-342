@@ -145,7 +145,12 @@ class ODEFunction(SolverFunction):
         if test_img.shape != (dim,):
             raise ValueError("The image of f is not the same shape as its argument")
 
+        self.f_prime = None
+
         self.vf = lambda t, y: np.array([self.f(t_i, y[i]) for i, t_i in enumerate(t)])
+
+    def set_deriv(self, f_prime: Callable):
+        self.f_prime = f_prime
 
     def eval(self, t: real_t, y: np_1D_real_arr) -> np_1D_real_arr:
         """
