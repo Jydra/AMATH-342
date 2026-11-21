@@ -34,8 +34,18 @@ f_type = Callable[
     np_1D_real_arr,
 ]
 
+# Type of function f for ODEs of form y' = f(y)
+fy_type = Callable[
+    [
+        np_1D_real_arr,
+    ],
+    np_1D_real_arr,
+]
+
 # Type of function f_t: R -> R^n, dependent on time only, returning vector in phase space
 ft_type = Callable[
     [real_t],
     np_1D_real_arr,
 ]
+
+jacobian = Callable[[real_t, np_1D_real_arr], np_2D_real_arr]

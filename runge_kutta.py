@@ -65,6 +65,12 @@ class RungeKutta(ODESolver):
 
         return cls(A, b, c)
 
+    def _step_implicit(
+        self, t: np_1D_real_arr, y: np_2D_real_arr, i: int
+    ) -> np_1D_real_arr:
+        # Store _step_explicit()
+        ...
+
     def _step_explicit(self, t, y, i):
         ydim = np.shape(y[0])[0]
 

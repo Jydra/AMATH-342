@@ -7,16 +7,16 @@ import time
 
 from lib.ode_types import real_t, scalar_t, np_1D_real_arr, np_2D_real_arr
 from lib.ode_solver_params import ODESolverParams
-from lib.ode_solver_function import ODELinearFunction
+from lib.ode_solver_function import ODELinearFunction, ODEVarFunction, Jacobian
 from lib.root_finder import RootFinder
 from lib.solver_context import SolverContext
 from lib.ode_solver_monitor import SolverMonitor, SolverMonitorState, ExecutionCode
 from lib.root_finder import RootFinderParams
 
-# logging.basicConfig(
-#     level=logging.INFO,
-#     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-# )
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
 
 logger = logging.getLogger(__name__)
 
@@ -107,8 +107,8 @@ class ODESolver(ABC):
         len_yi = len(y_i)  # number of initial values given
         N = self.params.num_steps + 1  # total number of steps, incl. y_i
 
-        if self.params.f.f_prime is not None:  # set f_prime for NewtonMethod()
-            self.root_finder.set_f_prime(self.params.f.f_prime)
+        # if self.params.f.f_prime is not None:  # set f_prime for NewtonMethod()
+        #     self.root_finder.set_f_prime(self.params.f.f_prime)
 
         y = np.zeros((N, self.params.dim_y), dtype=real_t)
         y[:len_yi, :] = y_i[:, :]
@@ -206,18 +206,25 @@ class ODESolver(ABC):
                 "Root finder must be set before solving nonlinear implicit method"
             )
 
-        params = RootFinderParams(
-            t[i - 1],
-            self.params.h,
-            self._beta(t, y, i - 1),
-            self._g(t, i - 1),
-        )
+        def root_finder_f(w: np_1D_real_arr):
+            return w - self._beta(t, y, i - 1) - self.params.h * self._g(t, i - 1)(w)
 
-        self.root_finder.set_params(params)
+        f = ODEVarFunction(self.params.f.dim, root_finder_f)
+
+        if self.params.f.f_prime is not None:
+            k = self.params.f.f_prime
+
+            def root_finder_f_prime(t: real_t, w: np_1D_real_arr) -> np_2D_real_arr:
+                return np.eye(self.params.f.dim) - self.params.h * k.eval(t, w)
+
+            f_prime = Jacobian(self.params.f.dim, root_finder_f_prime)
+            f.set_deriv(f_prime)
+
+        self.root_finder.set_f(f)
+        # self.root_finder.set_params(params)
 
         result = self.root_finder.solve(y[i - 1, :])
         return result.value
-        # raise NotImplementedError("Implicit step not implemented")
 
     def _step_implicit_linear(
         self, t: np_1D_real_arr, y: np_2D_real_arr, i: int, f: ODELinearFunction
