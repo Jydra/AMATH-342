@@ -7,7 +7,6 @@ import numpy as np
 
 from lib.constants import TOL
 from lib.ode_types import np_1D_real_arr, real_t, real_arg_t
-from lib.solver_context import SolverContext
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +42,10 @@ class SolverMonitorState:
         if new_msg:
             self.msg = "\n".join(filter(None, (self.msg, new_msg)))
 
+    def clear(self):
+        self.code = ExecutionCode.CONTINUE
+        self.msg = ""
+
 
 class SolverMonitor[T: (real_t, np_1D_real_arr)](ABC):
     counter = 0
@@ -51,12 +54,10 @@ class SolverMonitor[T: (real_t, np_1D_real_arr)](ABC):
         self,
         criteria_name: str,
         get_value: Callable,
-        ctx: SolverContext,
         tol: real_arg_t = TOL,
         verbose=False,
     ):
         self.criteria_name = criteria_name
-        self.ctx = ctx
         self.tol = tol
         self.state = SolverMonitorState()
 
@@ -69,6 +70,9 @@ class SolverMonitor[T: (real_t, np_1D_real_arr)](ABC):
         self.get_value: Callable = get_value
         self.compare_value: T | None = None
 
+    def __del__(self):
+        logger.info("%s Monitor (ID = %s): destroyed.", self.criteria_name, self.id)
+
     def assign_id(
         self,
     ):  # TODO Move into a monitor managing class to avoid global state
@@ -79,12 +83,14 @@ class SolverMonitor[T: (real_t, np_1D_real_arr)](ABC):
         """Explicitly sets compare_value (scalar)"""
         self.compare_value = compare_value
 
-    def reset(self) -> None:
+    def reset(self, tol=None) -> None:
+        if tol is not None:
+            self.tol = tol
         self.compare_value = None
-        self.state = SolverMonitorState()
+        self.state.clear()
 
     @abstractmethod
-    def evaluate(self) -> SolverMonitorState: ...
+    def evaluate(self, iter: int) -> SolverMonitorState: ...
 
     @abstractmethod
     def _compute_error(self, value: T) -> T: ...
@@ -123,11 +129,10 @@ class PhysicsMonitor(SolverMonitor):
         self,
         criteria_name: str,
         get_value: Callable,
-        ctx: SolverContext,
         evaluate_law: Callable,
         tol: real_arg_t = TOL,
     ):
-        super().__init__(criteria_name, get_value, ctx, tol)
+        super().__init__(criteria_name, get_value, tol)
         self.evaluate_law = evaluate_law
         self.peak_error: real_t = real_t(0)
 
@@ -141,9 +146,8 @@ class PhysicsMonitor(SolverMonitor):
             raise ValueError("Compare_value must be set to compute error")
         return np.abs(value - self.compare_value)
 
-    def evaluate(self) -> SolverMonitorState:
+    def evaluate(self, iter: int) -> SolverMonitorState:
         value = self.get_value()
-        iter = self.ctx.iteration
         compare_value = self.evaluate_law(value)  # Input transformation
         error = self._compute_error(compare_value)
         self.peak_error = max(error, self.peak_error)  # Track peak error
@@ -187,11 +191,10 @@ class ResidualMonitor(SolverMonitor):
         self,
         criteria_name: str,
         get_value: Callable,
-        ctx: SolverContext,
         interpret_residual: Callable | None = None,
         tol: real_arg_t = TOL,
     ):
-        super().__init__(criteria_name, get_value, ctx, tol)
+        super().__init__(criteria_name, get_value, tol)
         if interpret_residual is None:
             self.interpret_residual = np.linalg.norm
         else:
@@ -202,9 +205,8 @@ class ResidualMonitor(SolverMonitor):
             raise ValueError("Compare_value must be set to compute error")
         return value - self.compare_value
 
-    def evaluate(self) -> SolverMonitorState:
+    def evaluate(self, iter: int) -> SolverMonitorState:
         value = self.get_value()
-        iter = self.ctx.iteration
         if self.compare_value is None:
             self.set_compare_value(value)  # first iteration
             return self.state
@@ -252,9 +254,8 @@ class ResourceMonitor(SolverMonitor):
         self,
         criteria_name: str,
         get_value: Callable,
-        ctx: SolverContext,
     ):
-        super().__init__(criteria_name, get_value, ctx, 0)
+        super().__init__(criteria_name, get_value, 0)
         self.compare_value: real_t = real_t(0)
 
     def _compute_error(self, value: real_t):
@@ -262,9 +263,8 @@ class ResourceMonitor(SolverMonitor):
             raise ValueError("Compare_value must be set to compute error")
         return value - self.compare_value
 
-    def evaluate(self) -> SolverMonitorState:
+    def evaluate(self, iter: int) -> SolverMonitorState:
         value = self.get_value()
-        iter = self.ctx.iteration
         error = self._compute_error(value)
 
         if error >= 0:
@@ -304,11 +304,10 @@ class StagnationMonitor(SolverMonitor):
         self,
         criteria_name: str,
         get_value: Callable,
-        ctx: SolverContext,
         interpret_residual: Callable | None = None,
         tol: real_arg_t = TOL,
     ):
-        super().__init__(criteria_name, get_value, ctx, tol)
+        super().__init__(criteria_name, get_value, tol)
         if interpret_residual is None:
             self.interpret_residual = np.linalg.norm
         else:
@@ -319,9 +318,8 @@ class StagnationMonitor(SolverMonitor):
             raise ValueError("Compare_value must be set to compute error")
         return value - self.compare_value
 
-    def evaluate(self) -> SolverMonitorState:
+    def evaluate(self, iter: int) -> SolverMonitorState:
         value = self.get_value()
-        iter = self.ctx.iteration
         error = self._compute_error(value)
         interpreted_error = self.interpret_residual(error)  # Error transformation
 

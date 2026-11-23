@@ -10,8 +10,10 @@ from lib.ode_solver_params import ODESolverParams
 from lib.ode_solver_function import ODELinearFunction, ODEVarFunction, Jacobian
 from lib.root_finder import RootFinder
 from lib.solver_context import SolverContext
-from lib.ode_solver_monitor import SolverMonitor, SolverMonitorState, ExecutionCode
-from lib.root_finder import RootFinderParams
+from lib.ode_solver_monitor import (
+    SolverMonitorState,
+    ExecutionCode,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -48,7 +50,7 @@ class ODESolver(ABC):
     def __init__(self, is_explicit: bool, order: int):
         self.is_explicit = is_explicit
         self.order = order
-        self.monitors: list[SolverMonitor] = []
+        # self.monitors: list[SolverMonitor] = []
         self.ctx = SolverContext()
 
         if self.is_explicit:
@@ -74,13 +76,13 @@ class ODESolver(ABC):
         self.root_finder = root_finder
         logger.info("Root finder set")
 
-    def add_monitor(self, monitor: SolverMonitor):
-        self.monitors.append(monitor)
-        logger.info("Solver monitor added.")
+    # def add_monitor(self, monitor: SolverMonitor):
+    #     self.monitors.append(monitor)
+    #     logger.info("Solver monitor added.")
 
-    def clear_monitors(self):
-        self.monitors.clear()
-        logger.info("Solver monitors cleared.")
+    # def clear_monitors(self):
+    #     self.monitors.clear()
+    #     logger.info("Solver monitors cleared.")
 
     def solve_from_partial(self, y_i: np_2D_real_arr) -> SolverResult:
         """
@@ -128,14 +130,11 @@ class ODESolver(ABC):
             self.ctx.update(y[i])
 
             # Handle monitors
-            monitor_result = SolverMonitorState.aggregate(
-                [monitor.evaluate() for monitor in self.monitors]
-            )
+            monitor_result = self.ctx.evaluate_monitors()
             if monitor_result.code != ExecutionCode.CONTINUE:
                 break
 
         # Handle termination
-        self.ctx.end()
         sol = SolverSolution(t.copy(), y.copy())
 
         match monitor_result.code:
@@ -147,10 +146,8 @@ class ODESolver(ABC):
                 )
             case _:
                 result = SolverResult(ExecutionCode.FAIL, sol, monitor_result.msg)
+        self.ctx.end()
         logger.info("Solved.")
-
-        for monitor in self.monitors:
-            monitor.reset()
 
         return result
 

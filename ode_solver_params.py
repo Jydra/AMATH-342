@@ -4,7 +4,14 @@ import numpy as np
 from collections.abc import Sequence
 
 from lib.constants import TOL
-from lib.ode_types import real_t, scalar_t, np_1D_real_arr, SCALAR_TYPES
+from lib.ode_types import (
+    real_t,
+    scalar_t,
+    np_1D_real_arr,
+    int_arg_t,
+    real_arg_t,
+    SCALAR_TYPES,
+)
 from lib.ode_solver_function import ODEFunction
 
 
@@ -40,6 +47,9 @@ class ODESolverParams:
         """
         Creates an ODESolverParams obj from raw datatypes.
         """
+        if h <= 0:
+            raise ValueError("Step size should be greater than 0")
+
         # Coerces y_0 to vector if it is passed as a scalar
         if isinstance(y_0, SCALAR_TYPES):
             y_0 = np.array([y_0], dtype=real_t)

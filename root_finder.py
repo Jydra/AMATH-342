@@ -9,7 +9,13 @@ from lib.constants import TOL
 from lib.ode_types import real_t, np_1D_real_arr
 from lib.solver_context import SolverContext
 from lib.ode_solver_function import ODEVarFunction
-from lib.ode_solver_monitor import SolverMonitorState, ExecutionCode, ResidualMonitor
+from lib.ode_solver_monitor import (
+    SolverMonitor,
+    SolverMonitorState,
+    ExecutionCode,
+    ResidualMonitor,
+    ResourceMonitor,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -17,14 +23,6 @@ logger = logging.getLogger(__name__)
 class RootFinderCode(Enum):
     PASS = 0
     FAIL = 1
-
-
-@dataclass(frozen=True)
-class RootFinderParams:
-    t: real_t
-    h: real_t
-    beta: np_1D_real_arr
-    g: Callable
 
 
 @dataclass(frozen=True)
@@ -36,9 +34,18 @@ class RootFinderResult:
 
 class RootFinder:
     def __init__(self, verbose=False):
-        self.monitors = []
         self.verbose = verbose
         self.ctx = SolverContext()
+        self._set_basic_monitors()
+
+    def add_monitor(self, monitor: SolverMonitor):
+        self.ctx.add_monitor(monitor)
+        logger.info("Solver monitor added.")
+
+    def _set_basic_monitors(self):
+        """Adds basic monitors (residual, maximum iterations)"""
+        self.add_monitor(ResidualMonitor("Residual", self.ctx.get_residual))
+        self.add_monitor(ResourceMonitor("Maximum Iterations", self.ctx.get_iter))
 
     def set_f(self, f: ODEVarFunction):
         self.f = f
@@ -55,7 +62,7 @@ class RootFinder:
 
         # Prime monitors # TODO: Find out how to attach monitors to their values
         # for monitor in self.monitors:
-        #     monitor.set_compare_value()
+        #     monitor.set_compare_value() AWAWAWA
 
         if self.verbose:
             logger.info("Initial value: %s", w)
@@ -68,18 +75,13 @@ class RootFinder:
             self.ctx.update(w)
 
             # Handle monitors
-            monitor_result = SolverMonitorState.aggregate(
-                [monitor.evaluate() for monitor in self.monitors]
-            )
+            monitor_result = self.ctx.evaluate_monitors()
             if monitor_result.code != ExecutionCode.CONTINUE:
                 break
 
             if self.verbose:
                 logger.info("Iteration %s: %s", self.ctx.iteration, w)
                 print(f"Iteration {self.ctx.iteration+1}: {w}\n")
-
-        # Stop root finder progression
-        self.ctx.end()
 
         # Handle monitor return code
         match monitor_result.code:
@@ -92,9 +94,7 @@ class RootFinder:
                     f"Root finder converged successfully to {w} in {self.ctx.iteration} iterations",
                 )
 
-        # Reset monitors
-        for monitor in self.monitors:
-            monitor.reset()
+        self.ctx.end()
 
         # Log
         # print("Iterations:", self.ctx.iteration)
@@ -107,10 +107,8 @@ class RootFinder:
 class NewtonRaphson(RootFinder):
     def __init__(self, jacobian_tol=TOL, verbose: bool = False):
         super().__init__(verbose)
-        self.monitors.append(
-            ResidualMonitor(
-                "Jacobian", lambda: self.jacobian, self.ctx, tol=jacobian_tol
-            )
+        self.add_monitor(
+            ResidualMonitor("Jacobian", lambda: self.jacobian, tol=jacobian_tol)
         )
 
     def set_f(self, f: ODEVarFunction):
@@ -131,4 +129,5 @@ class NewtonRaphson(RootFinder):
     def solve(self, w_0: np_1D_real_arr) -> RootFinderResult:
         if self.f_prime is None:
             raise ValueError("f_prime must be set before solving")
+        self.jacobian = self.f_prime.eval(real_t(0), w_0)  # time must be included in w
         return super().solve(w_0)
