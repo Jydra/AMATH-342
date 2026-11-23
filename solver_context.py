@@ -8,8 +8,6 @@ from lib.ode_types import real_t, np_1D_real_arr
 from lib.ode_solver_monitor import (
     SolverMonitor,
     SolverMonitorState,
-    ResourceMonitor,
-    ResidualMonitor,
 )
 
 logger = logging.getLogger(__name__)

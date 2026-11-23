@@ -1,14 +1,13 @@
 import logging
 from abc import abstractmethod
-from dataclasses import dataclass
-from enum import Enum
-from typing import Callable
 import numpy as np
 
 from lib.constants import TOL
 from lib.ode_types import real_t, np_1D_real_arr
 from lib.solver_context import SolverContext
+from lib.ode_solver_result import RootSolverResult
 from lib.ode_solver_function import ODEVarFunction
+from lib.ode_solver_result import RootSolverSolution
 from lib.ode_solver_monitor import (
     SolverMonitor,
     SolverMonitorState,
@@ -18,18 +17,6 @@ from lib.ode_solver_monitor import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-class RootFinderCode(Enum):
-    PASS = 0
-    FAIL = 1
-
-
-@dataclass(frozen=True)
-class RootFinderResult:
-    code: RootFinderCode
-    value: np_1D_real_arr
-    msg: str
 
 
 class RootFinder:
@@ -50,7 +37,7 @@ class RootFinder:
     def set_f(self, f: ODEVarFunction):
         self.f = f
 
-    def solve(self, w_0: np_1D_real_arr) -> RootFinderResult:
+    def solve(self, w_0: np_1D_real_arr) -> RootSolverSolution:
         self.n = len(w_0)
         self.I = np.eye(self.n, dtype=real_t)
         w = w_0
@@ -59,10 +46,6 @@ class RootFinder:
         self.ctx.reset()
         self.ctx.set(w_0)
         self.ctx.start()
-
-        # Prime monitors # TODO: Find out how to attach monitors to their values
-        # for monitor in self.monitors:
-        #     monitor.set_compare_value() AWAWAWA
 
         if self.verbose:
             logger.info("Initial value: %s", w)
@@ -84,21 +67,27 @@ class RootFinder:
                 print(f"Iteration {self.ctx.iteration+1}: {w}\n")
 
         # Handle monitor return code
+        result = self.handle_monitor_result(monitor_result, RootSolverSolution(w))
+        self.ctx.end()
+
+        return result.solution
+
+    def handle_monitor_result(
+        self, monitor_result: SolverMonitorState, w: RootSolverSolution
+    ) -> RootSolverResult:
         match monitor_result.code:
-            case ExecutionCode.FAIL:
-                result = RootFinderResult(RootFinderCode.FAIL, w, monitor_result.msg)
             case ExecutionCode.PASS:
-                result = RootFinderResult(
-                    RootFinderCode.PASS,
+                return RootSolverResult(
+                    ExecutionCode.PASS,
                     w,
                     f"Root finder converged successfully to {w} in {self.ctx.iteration} iterations",
                 )
-
-        self.ctx.end()
-
-        # Log
-        # print("Iterations:", self.ctx.iteration)
-        return result
+            case ExecutionCode.FAIL:
+                return RootSolverResult(ExecutionCode.FAIL, w, monitor_result.msg)
+            case _:
+                msg = monitor_result.msg
+                result = RootSolverResult(ExecutionCode.FAIL, w, monitor_result.msg)
+                return RootSolverResult(ExecutionCode.FAIL, w, monitor_result.msg)
 
     @abstractmethod
     def iter(self, w: np_1D_real_arr) -> np_1D_real_arr: ...
@@ -126,7 +115,7 @@ class NewtonRaphson(RootFinder):
         result = w - diff.T
         return result
 
-    def solve(self, w_0: np_1D_real_arr) -> RootFinderResult:
+    def solve(self, w_0: np_1D_real_arr) -> RootSolverSolution:
         if self.f_prime is None:
             raise ValueError("f_prime must be set before solving")
         self.jacobian = self.f_prime.eval(real_t(0), w_0)  # time must be included in w

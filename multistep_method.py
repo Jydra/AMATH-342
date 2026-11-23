@@ -1,4 +1,4 @@
-from typing import Any, Callable
+from typing import Callable
 
 import numpy as np
 
@@ -8,8 +8,8 @@ from lib.ode_types import real_t, np_1D_real_arr, np_2D_real_arr
 from lib.ode_solver_function import ODELinearFunction
 from lib.ode_solver import ODESolver, ForwardEuler, BackwardEuler
 from lib.ode_solver_params import ODESolverParams
-from lib.ode_solver import SolverResult
-from lib.root_finder import RootFinder, NewtonRaphson
+from lib.ode_solver import ODESolverResult
+from lib.root_finder import NewtonRaphson
 
 
 class MultistepMethod(ODESolver):
@@ -223,7 +223,7 @@ class MultistepMethod(ODESolver):
         _t, y = result.t, result.y
         return y
 
-    def solve(self, bootstrapper: ODESolver | None = None) -> SolverResult:
+    def solve(self, bootstrapper: ODESolver | None = None) -> ODESolverResult:
         """
         Refer to ODESolver.solve()
         """

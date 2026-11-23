@@ -1,17 +1,18 @@
 from abc import ABC
 import numpy as np
 from typing import Callable
-from dataclasses import dataclass
 import logging
-import time
 
 from lib.ode_types import real_t, scalar_t, np_1D_real_arr, np_2D_real_arr
 from lib.ode_solver_params import ODESolverParams
 from lib.ode_solver_function import ODELinearFunction, ODEVarFunction, Jacobian
 from lib.root_finder import RootFinder
 from lib.solver_context import SolverContext
+from lib.ode_solver_solution import ODESolverSolution
+from lib.ode_solver_result import ODESolverResult
 from lib.ode_solver_monitor import (
     SolverMonitorState,
+    SolverMonitor,
     ExecutionCode,
 )
 
@@ -21,19 +22,6 @@ logging.basicConfig(
 )
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True)
-class SolverSolution:
-    t: np_1D_real_arr
-    y: np_2D_real_arr
-
-
-@dataclass
-class SolverResult:
-    code: ExecutionCode
-    solution: SolverSolution
-    msg: str
 
 
 class ODESolver(ABC):
@@ -76,15 +64,11 @@ class ODESolver(ABC):
         self.root_finder = root_finder
         logger.info("Root finder set")
 
-    # def add_monitor(self, monitor: SolverMonitor):
-    #     self.monitors.append(monitor)
-    #     logger.info("Solver monitor added.")
+    def add_monitor(self, monitor: SolverMonitor):
+        self.ctx.add_monitor(monitor)
+        logger.info("Solver monitor added.")
 
-    # def clear_monitors(self):
-    #     self.monitors.clear()
-    #     logger.info("Solver monitors cleared.")
-
-    def solve_from_partial(self, y_i: np_2D_real_arr) -> SolverResult:
+    def solve_from_partial(self, y_i: np_2D_real_arr) -> ODESolverResult:
         """
         Continues solving ODE given a partial solution y_i
         - Required for bootstrapping in multistep methods
@@ -109,15 +93,13 @@ class ODESolver(ABC):
         len_yi = len(y_i)  # number of initial values given
         N = self.params.num_steps + 1  # total number of steps, incl. y_i
 
-        # if self.params.f.f_prime is not None:  # set f_prime for NewtonMethod()
-        #     self.root_finder.set_f_prime(self.params.f.f_prime)
-
+        # TODO: Move into SolverSolution
         y = np.zeros((N, self.params.dim_y), dtype=real_t)
         y[:len_yi, :] = y_i[:, :]
         t = np.zeros(N)
         t[:len_yi] = [self.params.h * i for i in range(len_yi)]
 
-        monitor_result = SolverMonitorState()
+        monitor_result = SolverMonitorState()  # for the linter
 
         self.ctx.reset()
         self.ctx.set(y[len_yi - 1])
@@ -135,23 +117,14 @@ class ODESolver(ABC):
                 break
 
         # Handle termination
-        sol = SolverSolution(t.copy(), y.copy())
-
-        match monitor_result.code:
-            case ExecutionCode.PASS:
-                result = SolverResult(
-                    ExecutionCode.PASS,
-                    sol,
-                    f"Solver converged successfully in {self.ctx.iteration} iterations",
-                )
-            case _:
-                result = SolverResult(ExecutionCode.FAIL, sol, monitor_result.msg)
+        sol = ODESolverSolution(t.copy(), y.copy())
+        result = self.handle_monitor_result(monitor_result, sol)
         self.ctx.end()
         logger.info("Solved.")
 
         return result
 
-    def solve(self) -> SolverResult:
+    def solve(self) -> ODESolverResult:
         """
         Solves the ODE using the initial conditions from self.params.y_0
         """
@@ -185,7 +158,9 @@ class ODESolver(ABC):
 
     def _beta(self, t: np_1D_real_arr, y: np_2D_real_arr, i: int) -> np_1D_real_arr: ...
 
-    def _g(self, t: np_1D_real_arr, i: int) -> Callable: ...
+    def _g(
+        self, t: np_1D_real_arr, i: int
+    ) -> Callable[[np_1D_real_arr], np_1D_real_arr]: ...
 
     def _step_explicit(
         self, t: np_1D_real_arr, y: np_2D_real_arr, i: int
@@ -221,7 +196,7 @@ class ODESolver(ABC):
         # self.root_finder.set_params(params)
 
         result = self.root_finder.solve(y[i - 1, :])
-        return result.value
+        return result.w
 
     def _step_implicit_linear(
         self, t: np_1D_real_arr, y: np_2D_real_arr, i: int, f: ODELinearFunction
@@ -229,7 +204,18 @@ class ODESolver(ABC):
         """Linear version of _step_implicit()"""
         raise NotImplementedError("Implicit linear step not implemented")
 
-    # def _g(self, w: np_1D_real_arr): ...
+    def handle_monitor_result(
+        self, monitor_result: SolverMonitorState, sol: ODESolverSolution
+    ) -> ODESolverResult:
+        match monitor_result.code:
+            case ExecutionCode.PASS:
+                return ODESolverResult(
+                    ExecutionCode.PASS,
+                    sol,
+                    f"Solver converged successfully in {self.ctx.iteration} iterations",
+                )
+            case _:
+                return ODESolverResult(ExecutionCode.FAIL, sol, monitor_result.msg)
 
     # def is_stable()
 
@@ -267,7 +253,9 @@ class BackwardEuler(ODESolver):
     def _beta(self, t: np_1D_real_arr, y: np_2D_real_arr, i: int) -> np_1D_real_arr:
         return y[i, :]
 
-    def _g(self, t: np_1D_real_arr, i: int) -> Callable:
+    def _g(
+        self, t: np_1D_real_arr, i: int
+    ) -> Callable[[np_1D_real_arr], np_1D_real_arr]:
         def g(y: np_1D_real_arr):
             return self.params.f.eval(t[i] + self.params.h, y)
 
@@ -314,7 +302,9 @@ class ThetaMethod(ODESolver):
     def _beta(self, t: np_1D_real_arr, y: np_2D_real_arr, i: int) -> np_1D_real_arr:
         return y[i, :] + self.theta * self.params.h * self.params.f.eval(t[i], y[i, :])
 
-    def _g(self, t: np_1D_real_arr, i: int) -> Callable:
+    def _g(
+        self, t: np_1D_real_arr, i: int
+    ) -> Callable[[np_1D_real_arr], np_1D_real_arr]:
         def g(y: np_1D_real_arr):
             return (1 - self.theta) * self.params.f.eval(t[i] + self.params.h, y)
 

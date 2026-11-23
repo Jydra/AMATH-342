@@ -8,8 +8,6 @@ from lib.ode_types import (
     real_t,
     scalar_t,
     np_1D_real_arr,
-    int_arg_t,
-    real_arg_t,
     SCALAR_TYPES,
 )
 from lib.ode_solver_function import ODEFunction

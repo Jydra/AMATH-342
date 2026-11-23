@@ -40,7 +40,10 @@ class SolverMonitorState:
         self.code = max(self.code, new_code)
 
         if new_msg:
-            self.msg = "\n".join(filter(None, (self.msg, new_msg)))
+            self.add_msg(new_msg)
+
+    def add_msg(self, new_msg: str) -> None:
+        self.msg = "\n".join(filter(None, (self.msg, new_msg)))
 
     def clear(self):
         self.code = ExecutionCode.CONTINUE
@@ -53,7 +56,7 @@ class SolverMonitor[T: (real_t, np_1D_real_arr)](ABC):
     def __init__(
         self,
         criteria_name: str,
-        get_value: Callable,
+        get_value: Callable[[], T],
         tol: real_arg_t = TOL,
         verbose=False,
     ):
@@ -67,7 +70,7 @@ class SolverMonitor[T: (real_t, np_1D_real_arr)](ABC):
         self.verbose = verbose
         logger.info("%s Monitor (ID = %s): initialized.", self.criteria_name, self.id)
 
-        self.get_value: Callable = get_value
+        self.get_value: Callable[[], T] = get_value
         self.compare_value: T | None = None
 
     def __del__(self):
@@ -128,8 +131,8 @@ class PhysicsMonitor(SolverMonitor):
     def __init__(
         self,
         criteria_name: str,
-        get_value: Callable,
-        evaluate_law: Callable,
+        get_value: Callable[[], np_1D_real_arr],
+        evaluate_law: Callable[[np_1D_real_arr], real_t],
         tol: real_arg_t = TOL,
     ):
         super().__init__(criteria_name, get_value, tol)
@@ -190,8 +193,8 @@ class ResidualMonitor(SolverMonitor):
     def __init__(
         self,
         criteria_name: str,
-        get_value: Callable,
-        interpret_residual: Callable | None = None,
+        get_value: Callable[[], np_1D_real_arr],
+        interpret_residual: Callable[[np_1D_real_arr], real_t] | None = None,
         tol: real_arg_t = TOL,
     ):
         super().__init__(criteria_name, get_value, tol)
@@ -253,7 +256,7 @@ class ResourceMonitor(SolverMonitor):
     def __init__(
         self,
         criteria_name: str,
-        get_value: Callable,
+        get_value: Callable[[], real_t],
     ):
         super().__init__(criteria_name, get_value, 0)
         self.compare_value: real_t = real_t(0)
@@ -303,8 +306,8 @@ class StagnationMonitor(SolverMonitor):
     def __init__(
         self,
         criteria_name: str,
-        get_value: Callable,
-        interpret_residual: Callable | None = None,
+        get_value: Callable[[], np_1D_real_arr],
+        interpret_residual: Callable[[np_1D_real_arr], real_t] | None = None,
         tol: real_arg_t = TOL,
     ):
         super().__init__(criteria_name, get_value, tol)
