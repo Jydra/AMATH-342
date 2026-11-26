@@ -1,53 +1,16 @@
-from enum import IntEnum
-from dataclasses import dataclass
+"""Monitors solver state for terminating conditions"""
+
 from typing import Callable
 from abc import ABC, abstractmethod
 import logging
 import numpy as np
 
-from lib.constants import TOL
-from lib.ode_types import np_1D_real_arr, real_t, real_arg_t
+from lib.solver.constants import TOL
+from lib.solver.types import np_1D_real_arr, real_t, real_arg_t, scalar_t
+from lib.solver.status import ControlFlowSignal
+from lib.solver.context import SolverStatus
 
 logger = logging.getLogger(__name__)
-
-
-class ExecutionCode(IntEnum):
-    """
-    == 0 : Continue
-    > 0 : Stop
-    max(list[ExecutionCode]) determines whether to stop
-    """
-
-    CONTINUE = 0
-    PASS = 1
-    FAIL = 2
-
-
-@dataclass
-class SolverMonitorState:
-    code: ExecutionCode = ExecutionCode.CONTINUE
-    msg: str = ""
-
-    @staticmethod
-    def aggregate(results: list["SolverMonitorState"]):
-        codes = ExecutionCode(
-            max([result.code for result in results], default=ExecutionCode.CONTINUE)
-        )
-        msgs = "\n".join([result.msg for result in results])
-        return SolverMonitorState(codes, msgs)
-
-    def update(self, new_code: ExecutionCode, new_msg: str = "") -> None:
-        self.code = max(self.code, new_code)
-
-        if new_msg:
-            self.add_msg(new_msg)
-
-    def add_msg(self, new_msg: str) -> None:
-        self.msg = "\n".join(filter(None, (self.msg, new_msg)))
-
-    def clear(self):
-        self.code = ExecutionCode.CONTINUE
-        self.msg = ""
 
 
 class SolverMonitor[T: (real_t, np_1D_real_arr)](ABC):
@@ -62,7 +25,7 @@ class SolverMonitor[T: (real_t, np_1D_real_arr)](ABC):
     ):
         self.criteria_name = criteria_name
         self.tol = tol
-        self.state = SolverMonitorState()
+        self.state = SolverStatus()
 
         self.id: int = -1  # untracked
         self.assign_id()
@@ -93,7 +56,7 @@ class SolverMonitor[T: (real_t, np_1D_real_arr)](ABC):
         self.state.clear()
 
     @abstractmethod
-    def evaluate(self, iter: int) -> SolverMonitorState: ...
+    def evaluate(self, iter: int) -> SolverStatus: ...
 
     @abstractmethod
     def _compute_error(self, value: T) -> T: ...
@@ -121,7 +84,7 @@ class PhysicsMonitor(SolverMonitor):
 
     Result:
         Pass (error <  tol) -> CONTINUE
-        Fail (error >= tol) -> FAIL
+        Fail (error >= tol) -> ABORT
 
     Setup:
         1. Set compare_value (defaults to 0)
@@ -149,14 +112,14 @@ class PhysicsMonitor(SolverMonitor):
             raise ValueError("Compare_value must be set to compute error")
         return np.abs(value - self.compare_value)
 
-    def evaluate(self, iter: int) -> SolverMonitorState:
+    def evaluate(self, iter: int) -> SolverStatus:
         value = self.get_value()
         compare_value = self.evaluate_law(value)  # Input transformation
         error = self._compute_error(compare_value)
         self.peak_error = max(error, self.peak_error)  # Track peak error
 
         if error >= self.tol:
-            self.state.update(ExecutionCode.FAIL, self.failmsg(iter, value))
+            self.state.update(ControlFlowSignal.ABORT, self.failmsg(iter, value))
         return self.state
 
     def failmsg(self, iter: int, value: np_1D_real_arr) -> str:
@@ -182,7 +145,7 @@ class ResidualMonitor(SolverMonitor):
         5. Interpreted error is checked against tolerance (scalar)
 
     Result:
-        Pass (error <  tol) -> PASS
+        Pass (error <  tol) -> COMPLETE
         Fail (error >= tol) -> CONTINUE
 
     Setup:
@@ -208,7 +171,7 @@ class ResidualMonitor(SolverMonitor):
             raise ValueError("Compare_value must be set to compute error")
         return value - self.compare_value
 
-    def evaluate(self, iter: int) -> SolverMonitorState:
+    def evaluate(self, iter: int) -> SolverStatus:
         value = self.get_value()
         if self.compare_value is None:
             self.set_compare_value(value)  # first iteration
@@ -218,7 +181,7 @@ class ResidualMonitor(SolverMonitor):
         interpreted_error = self.interpret_residual(error)  # Error transformation
 
         if interpreted_error < self.tol:
-            self.state.update(ExecutionCode.PASS, self.passmsg(iter, value))
+            self.state.update(ControlFlowSignal.COMPLETE, self.passmsg(iter, value))
 
         self.set_compare_value(value)  # Automatic update
 
@@ -246,7 +209,7 @@ class ResourceMonitor(SolverMonitor):
 
     Result:
         Pass (error <  threshold) -> CONTINUE
-        Fail (error >= threshold) -> FAIL
+        Fail (error >= threshold) -> ABORT
 
     Setup:
         1. Set compare_value (defaults to 0)
@@ -256,7 +219,7 @@ class ResourceMonitor(SolverMonitor):
     def __init__(
         self,
         criteria_name: str,
-        get_value: Callable[[], real_t],
+        get_value: Callable[[], scalar_t],
     ):
         super().__init__(criteria_name, get_value, 0)
         self.compare_value: real_t = real_t(0)
@@ -266,12 +229,12 @@ class ResourceMonitor(SolverMonitor):
             raise ValueError("Compare_value must be set to compute error")
         return value - self.compare_value
 
-    def evaluate(self, iter: int) -> SolverMonitorState:
+    def evaluate(self, iter: int) -> SolverStatus:
         value = self.get_value()
         error = self._compute_error(value)
 
         if error >= 0:
-            self.state.update(ExecutionCode.FAIL, self.failmsg(iter, value))
+            self.state.update(ControlFlowSignal.ABORT, self.failmsg(iter, value))
 
         return self.state
 
@@ -295,7 +258,7 @@ class StagnationMonitor(SolverMonitor):
         5. Interpreted error is checked against tolerance (scalar)
 
     Result:
-        Pass (error < tol) -> FAIL
+        Pass (error < tol) -> ABORT
         Fail (error >= tol) -> CONTINUE
 
     Setup:
@@ -321,13 +284,13 @@ class StagnationMonitor(SolverMonitor):
             raise ValueError("Compare_value must be set to compute error")
         return value - self.compare_value
 
-    def evaluate(self, iter: int) -> SolverMonitorState:
+    def evaluate(self, iter: int) -> SolverStatus:
         value = self.get_value()
         error = self._compute_error(value)
         interpreted_error = self.interpret_residual(error)  # Error transformation
 
         if interpreted_error < self.tol:
-            self.state.update(ExecutionCode.FAIL, self.failmsg(iter, value))
+            self.state.update(ControlFlowSignal.ABORT, self.failmsg(iter, value))
 
         self.set_compare_value(value)  # Automatic update
 

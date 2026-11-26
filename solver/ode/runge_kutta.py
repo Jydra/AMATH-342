@@ -1,10 +1,10 @@
 import numpy as np
 
-from lib.ode_types import real_t, np_1D_real_arr, np_2D_real_arr
+from lib.solver.types import real_t, np_1D_real_arr, np_2D_real_arr
 
-from lib.ode_solver import ODESolver
-from lib.ode_solver_function import ODELinearFunction
-from lib.polynomial import Polynomial
+from lib.solver.ode.solver import ODESolver
+from lib.solver.function import ODELinearFunction
+from lib.classes.polynomial import Polynomial
 
 # TODO:
 #   - Implement calculate_order()

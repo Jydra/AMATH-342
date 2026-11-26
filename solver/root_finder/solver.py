@@ -2,16 +2,15 @@ import logging
 from abc import abstractmethod
 import numpy as np
 
-from lib.constants import TOL
-from lib.ode_types import real_t, np_1D_real_arr
-from lib.solver_context import SolverContext
-from lib.ode_solver_result import RootSolverResult
-from lib.ode_solver_function import ODEVarFunction
-from lib.ode_solver_result import RootSolverSolution
-from lib.ode_solver_monitor import (
+from lib.solver.constants import TOL
+from lib.solver.types import real_t, np_1D_real_arr
+from lib.solver.context import SolverContext
+from lib.solver.status import ControlFlowSignal, SolverStatus
+from lib.solver.result import RootSolverResult
+from lib.solver.function import ODEVarFunction
+from lib.solver.root_finder.solution import RootSolverSolution
+from lib.solver.monitor import (
     SolverMonitor,
-    SolverMonitorState,
-    ExecutionCode,
     ResidualMonitor,
     ResourceMonitor,
 )
@@ -26,11 +25,12 @@ class RootFinder:
         self._set_basic_monitors()
 
     def add_monitor(self, monitor: SolverMonitor):
+        logger.info("Attaching solver monitor to RootFinder context.")
         self.ctx.add_monitor(monitor)
-        logger.info("Solver monitor added.")
 
     def _set_basic_monitors(self):
         """Adds basic monitors (residual, maximum iterations)"""
+        logger.info("Generating basic monitors...")
         self.add_monitor(ResidualMonitor("Residual", self.ctx.get_residual))
         self.add_monitor(ResourceMonitor("Maximum Iterations", self.ctx.get_iter))
 
@@ -59,7 +59,7 @@ class RootFinder:
 
             # Handle monitors
             monitor_result = self.ctx.evaluate_monitors()
-            if monitor_result.code != ExecutionCode.CONTINUE:
+            if monitor_result.action.should_stop:
                 break
 
             if self.verbose:
@@ -73,21 +73,16 @@ class RootFinder:
         return result.solution
 
     def handle_monitor_result(
-        self, monitor_result: SolverMonitorState, w: RootSolverSolution
+        self, status: SolverStatus, sol: RootSolverSolution
     ) -> RootSolverResult:
-        match monitor_result.code:
-            case ExecutionCode.PASS:
-                return RootSolverResult(
-                    ExecutionCode.PASS,
-                    w,
-                    f"Root finder converged successfully to {w} in {self.ctx.iteration} iterations",
-                )
-            case ExecutionCode.FAIL:
-                return RootSolverResult(ExecutionCode.FAIL, w, monitor_result.msg)
+        result = RootSolverResult(sol, status)
+        match status.action:
+            case ControlFlowSignal.COMPLETE:
+                msg = f"Root finder converged successfully to {sol} in {self.ctx.iteration} iterations"
+                result.status.add_msg(msg)
             case _:
-                msg = monitor_result.msg
-                result = RootSolverResult(ExecutionCode.FAIL, w, monitor_result.msg)
-                return RootSolverResult(ExecutionCode.FAIL, w, monitor_result.msg)
+                pass
+        return result
 
     @abstractmethod
     def iter(self, w: np_1D_real_arr) -> np_1D_real_arr: ...

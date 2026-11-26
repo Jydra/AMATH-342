@@ -1,23 +1,22 @@
+"""Contains progression information about solver"""
+
 from dataclasses import dataclass
-from enum import Enum
-from typing import Callable
+from enum import Enum, auto
 import time
 import logging
 
-from lib.ode_types import real_t, np_1D_real_arr
-from lib.ode_solver_monitor import (
-    SolverMonitor,
-    SolverMonitorState,
-)
+from lib.solver.types import np_1D_real_arr
+from lib.solver.status import SolverStatus
+from lib.solver.monitor import SolverMonitor
 
 logger = logging.getLogger(__name__)
 
 
-class SolverState(Enum):
-    INITIALIZING = -1
-    PENDING = 0
-    SOLVING = 1
-    SOLVED = 2
+class SolverPhase(Enum):
+    INITIALIZING = auto()
+    PENDING = auto()
+    SOLVING = auto()
+    SOLVED = auto()
 
 
 @dataclass
@@ -32,38 +31,38 @@ class SolverContext:
     elapsed_time: float
     t_solve_end: float
 
-    # State
-    state: SolverState
+    # Phase
+    phase: SolverPhase
 
     # Monitors
     monitors: list[SolverMonitor]
 
     def __init__(self):
-        self.state = SolverState.INITIALIZING
+        self.phase = SolverPhase.INITIALIZING
         self.monitors = []
 
     def set(self, x: np_1D_real_arr):
         """Sets initial x value"""
-        if self.state == SolverState.INITIALIZING:
+        if self.phase == SolverPhase.INITIALIZING:
             self.iteration = 0
             self.x = x
             self.x_prev = x
             self.set_monitor_values()
-            self.state = SolverState.PENDING
+            self.phase = SolverPhase.PENDING
             return
-        raise ValueError(f"Tried to set() while {self.state}")
+        raise ValueError(f"Tried to set() while {self.phase}")
 
     def start(self):
         """Starts solve timer"""
-        if self.state == SolverState.PENDING:
+        if self.phase == SolverPhase.PENDING:
             self.t_solve_start = time.time()
-            self.state = SolverState.SOLVING
+            self.phase = SolverPhase.SOLVING
             return
         raise ValueError("Tried to start() while not PENDING")
 
     def update(self, x: np_1D_real_arr):
         """Tracks x while solve ongoing"""
-        if self.state == SolverState.SOLVING:
+        if self.phase == SolverPhase.SOLVING:
             self.iteration += 1
             self.x_prev = self.x.copy()
             self.x = x.copy()
@@ -73,24 +72,24 @@ class SolverContext:
 
     def end(self):
         """Indicate solve completed"""
-        if self.state == SolverState.SOLVING:
+        if self.phase == SolverPhase.SOLVING:
             self.t_solve_end = time.time()
-            self.state = SolverState.SOLVED
+            self.phase = SolverPhase.SOLVED
             return
         raise ValueError("Tried to end() while not SOLVING")
 
     def reset(self):
         """Resets context for reuse"""
-        if self.state != SolverState.SOLVED and self.state != SolverState.INITIALIZING:
-            logger.warning(f"Solver context reset from state: %s", self.state)
-        self.state = SolverState.INITIALIZING
+        if self.phase != SolverPhase.SOLVED and self.phase != SolverPhase.INITIALIZING:
+            logger.warning(f"Solver context reset from phase: %s", self.phase)
+        self.phase = SolverPhase.INITIALIZING
         for monitor in self.monitors:
             monitor.reset()
 
-    def get_iter(self):
+    def get_iter(self) -> int:
         return self.iteration
 
-    def get_residual(self):
+    def get_residual(self) -> np_1D_real_arr:
         return self.x - self.x_prev
 
     def add_monitor(self, monitor: SolverMonitor):
@@ -101,19 +100,7 @@ class SolverContext:
         for monitor in self.monitors:
             monitor.set_compare_value(monitor.get_value())
 
-    def evaluate_monitors(self) -> SolverMonitorState:
-        return SolverMonitorState.aggregate(
+    def evaluate_monitors(self) -> SolverStatus:
+        return SolverStatus.aggregate(
             [monitor.evaluate(self.iteration) for monitor in self.monitors]
         )
-
-
-@dataclass
-class RootFinderContext(SolverContext):
-    t: real_t
-    h: real_t
-    beta: np_1D_real_arr
-    g: Callable
-
-    def __init__(self):
-        super().__init__()
-        return

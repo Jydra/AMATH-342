@@ -3,14 +3,14 @@ from typing import Callable
 import numpy as np
 from collections.abc import Sequence
 
-from lib.constants import TOL
-from lib.ode_types import (
+from lib.solver.constants import TOL
+from lib.solver.types import (
     real_t,
     scalar_t,
     np_1D_real_arr,
     SCALAR_TYPES,
 )
-from lib.ode_solver_function import ODEFunction
+from lib.solver.function import ODEFunction
 
 
 @dataclass(frozen=True)

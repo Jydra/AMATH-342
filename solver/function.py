@@ -1,9 +1,11 @@
+"""Defines an interface for the function accessed by solver"""
+
 from inspect import signature
 from abc import ABC, abstractmethod
 from typing import get_type_hints, Callable
 import numpy as np
 
-from lib.ode_types import (
+from lib.solver.types import (
     real_t,
     scalar_t,
     np_1D_real_arr,
