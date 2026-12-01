@@ -18,8 +18,7 @@ class ForwardEuler(ODESolver):
         self, t: np_1D_real_arr, y: np_2D_real_arr, i: int
     ) -> np_1D_real_arr:
         return np.array(
-            y[i - 1 : i, :]
-            + self.params.h * self.params.f(t[i - 1 : i], y[i - 1 : i, :]),
+            y[i - 1, :] + self.params.h * self.params.f.eval(t[i - 1], y[i - 1, :]),
             dtype=real_t,
         )
 

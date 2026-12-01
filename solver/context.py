@@ -1,13 +1,22 @@
-"""Contains progression information about solver"""
+"""Contains progression information about solver, i.e.
+- temporary solution variables (residauls, iteration number etc.)
+- profiling (time elapsed, etc)
+- solver state machine state (SolverPhase)
+- monitors (list[SolverMonitor])
+- Monitor error aggregation/handling (SolverStatus)
+"""
 
 from dataclasses import dataclass
 from enum import Enum, auto
 import time
 import logging
+import numpy as np
 
 from lib.solver.types import np_1D_real_arr
 from lib.solver.status import SolverStatus
 from lib.solver.monitor import SolverMonitor
+
+# from lib.solver.solution import SolverSolution
 
 logger = logging.getLogger(__name__)
 
@@ -31,23 +40,35 @@ class SolverContext:
     elapsed_time: float
     t_solve_end: float
 
+    # Solution
+    # solution: SolutionClass
+
     # Phase
     phase: SolverPhase
 
     # Monitors
     monitors: list[SolverMonitor]
+    status: SolverStatus
 
     def __init__(self):
-        self.phase = SolverPhase.INITIALIZING
+        self.phase = SolverPhase.INITIALIZING  # State machine enum
         self.monitors = []
+        self.status = SolverStatus()  # Monitor report aggregation + handling
 
-    def set(self, x: np_1D_real_arr):
+        ########################################
+        self.iteration = 0
+        self.x = np.array([0])
+        self.x_prev = np.array([0])
+        self.t_solve_start = 0
+        self.t_solve_end = 0
+        self.elapsed_time = 0
+
+    def set(self, x_0: np_1D_real_arr):
         """Sets initial x value"""
         if self.phase == SolverPhase.INITIALIZING:
             self.iteration = 0
-            self.x = x
-            self.x_prev = x
-            self.set_monitor_values()
+            self.x = x_0
+            self.x_prev = x_0
             self.phase = SolverPhase.PENDING
             return
         raise ValueError(f"Tried to set() while {self.phase}")
@@ -64,9 +85,10 @@ class SolverContext:
         """Tracks x while solve ongoing"""
         if self.phase == SolverPhase.SOLVING:
             self.iteration += 1
-            self.x_prev = self.x.copy()
-            self.x = x.copy()
+            self.x_prev = self.x
+            self.x = x
             self.elapsed_time = time.time() - self.t_solve_start
+            self.status = self.evaluate_monitors()
             return
         raise ValueError("Tried to update() while not SOLVING")
 
@@ -95,10 +117,6 @@ class SolverContext:
     def add_monitor(self, monitor: SolverMonitor):
         self.monitors.append(monitor)
         logger.info("Solver monitor added.")
-
-    def set_monitor_values(self):
-        for monitor in self.monitors:
-            monitor.set_compare_value(monitor.get_value())
 
     def evaluate_monitors(self) -> SolverStatus:
         return SolverStatus.aggregate(

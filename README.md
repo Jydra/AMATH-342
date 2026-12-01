@@ -7,5 +7,8 @@ Therefore, for assignment submissions, submitted code will access files in this 
 
 
 ## TODO
-- [ ] Generalize Solver object
+- [ ] Generalize Solver object; ODESolver, RootFinder will inherit from it
+- [ ] Rewrite solve_from_partial to call solve() instead of other way round
+- [ ] Implement solve() interface
 - [ ] Generalize Params -> owned by SolverContext
+- [ ] Allow SolverContext to dispatch to appropriate Solver subtype ecosystem classes

@@ -6,7 +6,7 @@ from typing import Callable
 from dataclasses import dataclass
 from collections.abc import Sequence
 
-from lib.constants import TOL
+from lib.solver.constants import TOL
 from lib.solver.types import real_t, int_arg_t, scalar_t, np_1D_real_arr, SCALAR_TYPES
 
 import math

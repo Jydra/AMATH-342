@@ -7,11 +7,10 @@ from lib.solver.types import real_t, scalar_t, np_1D_real_arr, np_2D_real_arr
 from lib.solver.ode.params import ODESolverParams
 from lib.solver.function import ODELinearFunction, ODEVarFunction, Jacobian
 from lib.solver.root_finder.solver import RootFinder
-from lib.solver.context import SolverContext
 from lib.solver.ode.solution import ODESolverSolution
 from lib.solver.result import ODESolverResult
-from lib.solver.monitor import SolverMonitor
 from lib.solver.status import ControlFlowSignal, SolverStatus
+from lib.solver.solver import Solver
 
 logging.basicConfig(
     level=logging.INFO,
@@ -21,7 +20,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-class ODESolver(ABC):
+class ODESolver(Solver):
     """
     Solves equations of the form y' = f(t, y(t)) by advancing forward from t_0 to
     t_0 + t_star in increments of h.
@@ -32,10 +31,13 @@ class ODESolver(ABC):
         params: ODESolverParams
     """
 
+    solution_cls = ODESolverSolution
+    result_cls = ODESolverResult
+
     def __init__(self, is_explicit: bool, order: int):
+        super().__init__()
         self.is_explicit = is_explicit
         self.order = order
-        self.ctx = SolverContext()
 
         if self.is_explicit:
             self._step = self._step_explicit
@@ -58,10 +60,6 @@ class ODESolver(ABC):
     def set_root_finder(self, root_finder: RootFinder):
         self.root_finder = root_finder
         logger.info("Root finder set")
-
-    def add_monitor(self, monitor: SolverMonitor):
-        logger.info("Attaching solver monitor to ODESolver context.")
-        self.ctx.add_monitor(monitor)
 
     def solve_from_partial(self, y_i: np_2D_real_arr) -> ODESolverResult:
         """
@@ -86,34 +84,42 @@ class ODESolver(ABC):
             raise ValueError("Solver parameters have not been defined")
 
         len_yi = len(y_i)  # number of initial values given
-        N = self.params.num_steps + 1  # total number of steps, incl. y_i
+        N = self.params.num_steps  # total number of steps, incl. y_i
 
         # TODO: Move into SolverSolution
-        y = np.zeros((N, self.params.dim_y), dtype=real_t)
-        y[:len_yi, :] = y_i[:, :]
-        t = np.zeros(N)
-        t[:len_yi] = [self.params.h * i for i in range(len_yi)]
+        # y = np.zeros((N, self.params.dim_y), dtype=real_t)
+        # y[:len_yi, :] = y_i[:, :]
+        # t = np.zeros(N)
+        # t[:len_yi] = [self.params.h * i for i in range(len_yi)]
 
-        monitor_result = SolverStatus()  # for the linter
+        # monitor_result = SolverStatus()  # for the linter
+
+        # constant timestep
+        t_0 = np.array([self.params.h * i for i in range(len_yi)]) + self.params.t_0
+        x_0 = np.hstack((t_0[:, np.newaxis], y_i))
 
         self.ctx.reset()
-        self.ctx.set(y[len_yi - 1])
+        self.ctx.set(y_i[-1])
+        self.solution.initialize(x_0, N - len_yi + 1)
         self.ctx.start()
 
         # Iteration loop
-        for i in range(len_yi, N):
-            t[i] = self.params.t_0 + self.params.h * i
-            y[i, :] = self._step(t, y, i)
+        for i in range(len_yi, N + 1):
+            t = self.solution.t
+            y = self.solution.y
+            t_curr = self.params.t_0 + self.params.h * i
+            y_curr = self._step(t, y, i)
+            x_curr = np.concatenate(([t_curr], y_curr))
+
+            self.solution.update(x_curr)
             self.ctx.update(y[i])
 
             # Handle monitors
-            monitor_result = self.ctx.evaluate_monitors()
-            if monitor_result.should_stop:
+            if self.ctx.status.should_stop:
                 break
 
         # Handle termination
-        sol = ODESolverSolution(t.copy(), y.copy())
-        result = self.handle_monitor_result(monitor_result, sol)
+        result = self.handle_monitor_result(self.ctx.status)
         self.ctx.end()
         logger.info("Solved.")
 
@@ -191,7 +197,7 @@ class ODESolver(ABC):
         # self.root_finder.set_params(params)
 
         result = self.root_finder.solve(y[i - 1, :])
-        return result.w
+        return result.solution.x
 
     def _step_implicit_linear(
         self, t: np_1D_real_arr, y: np_2D_real_arr, i: int, f: ODELinearFunction
@@ -199,10 +205,8 @@ class ODESolver(ABC):
         """Linear version of _step_implicit()"""
         raise NotImplementedError("Implicit linear step not implemented")
 
-    def handle_monitor_result(
-        self, status: SolverStatus, sol: ODESolverSolution
-    ) -> ODESolverResult:
-        result = ODESolverResult(sol, status)
+    def handle_monitor_result(self, status: SolverStatus) -> ODESolverResult:
+        result = ODESolverResult(self.solution, status)
         match result.status.action:
             case ControlFlowSignal.COMPLETE:
                 msg = (

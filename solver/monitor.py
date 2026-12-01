@@ -226,7 +226,7 @@ class ResourceMonitor(SolverMonitor):
 
     def _compute_error(self, value: real_t):
         if self.compare_value is None:
-            raise ValueError("Compare_value must be set to compute error")
+            raise ValueError(f"{self}: Compare_value must be set to compute error")
         return value - self.compare_value
 
     def evaluate(self, iter: int) -> SolverStatus:

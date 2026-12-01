@@ -74,10 +74,10 @@ class RungeKutta(ODESolver):
     def _step_explicit(self, t, y, i):
         ydim = np.shape(y[0])[0]
 
-        t_i = t[i - 1 : i]
+        t_i = t[i - 1]
         t_rel = t_i + self.c * self.params.h
 
-        y_i = y[i - 1 : i, :]
+        y_i = y[i - 1, :]
         k = np.zeros((self.rk_dim, ydim), dtype=real_t)
         k[0] = y_i
 
